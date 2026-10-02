@@ -1798,8 +1798,9 @@ function renderHoyToca(){
 
   const sinAnticipo = cotizaciones.filter(q=> !q.anticipoPagado && !q.entregado);
 
+  // Solo tareas de pedidos que ya tienen anticipo/pago; los que aún no pagan salen arriba en "Anticipos sin cobrar".
   const tareasPendientes = [];
-  entregasProximas.forEach(q=>{
+  entregasProximas.filter(q=> q.anticipoPagado || q.saldoPagado).forEach(q=>{
     (q.punchList||[]).filter(p=>!p.hecho).forEach(t=> tareasPendientes.push({ q, t }));
   });
 
@@ -2764,9 +2765,10 @@ function renderCalendario(){
       const estado = q.saldoPagado ? 'completo' : 'anticipo';
       if(!porFecha[q.fechaEntrega]) porFecha[q.fechaEntrega] = [];
       porFecha[q.fechaEntrega].push({ nombre, estado, entregado: !!q.entregado, id: q.id, tareas: tareasPendientes });
-    }
-    if(!q.entregado){
-      tareasPendientes.forEach(t=> tareasDelMes.push({ q, t, nombre }));
+      // "Tareas del mes" solo incluye pedidos que ya tienen anticipo/pago: lo que aún no se cobra no se empieza a hacer.
+      if(!q.entregado){
+        tareasPendientes.forEach(t=> tareasDelMes.push({ q, t, nombre }));
+      }
     }
   });
 
