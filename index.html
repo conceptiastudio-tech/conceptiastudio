@@ -1788,19 +1788,20 @@ function renderHoyToca(){
   const en3dias = new Date(hoy); en3dias.setDate(en3dias.getDate()+3);
   const nombreCliente = q => { const c = clientes.find(c=>c.id===q.clienteId); return c ? c.nombre : 'Cliente eliminado'; };
 
+  // Entregas próximas y tareas: solo pedidos que ya tienen anticipo/pago. Los que aún no pagan salen aparte en "Anticipos sin cobrar".
   const entregasProximas = cotizaciones
     .filter(q=>{
       if(!q.fechaEntrega || q.entregado) return false;
+      if(!(q.anticipoPagado || q.saldoPagado)) return false;
       const d = new Date(q.fechaEntrega+'T00:00:00');
       return d <= en3dias;
     })
     .sort((a,b)=> a.fechaEntrega.localeCompare(b.fechaEntrega));
 
-  const sinAnticipo = cotizaciones.filter(q=> !q.anticipoPagado && !q.entregado);
+  const sinAnticipo = cotizaciones.filter(q=> !q.anticipoPagado && !q.saldoPagado && !q.entregado);
 
-  // Solo tareas de pedidos que ya tienen anticipo/pago; los que aún no pagan salen arriba en "Anticipos sin cobrar".
   const tareasPendientes = [];
-  entregasProximas.filter(q=> q.anticipoPagado || q.saldoPagado).forEach(q=>{
+  entregasProximas.forEach(q=>{
     (q.punchList||[]).filter(p=>!p.hecho).forEach(t=> tareasPendientes.push({ q, t }));
   });
 
@@ -1973,6 +1974,8 @@ function renderProduccion(){
   const grupos = { pedido: [], produccion: [], listo: [] };
   cotizaciones.forEach(q=>{
     if(q.entregado) return;
+    // Solo pedidos con anticipo/pago: lo que no ha pagado no entra a producción (se ve en "Anticipos sin cobrar").
+    if(!(q.anticipoPagado || q.saldoPagado)) return;
     const etapa = PROD_ETAPAS.includes(q.etapaProduccion) ? q.etapaProduccion : 'pedido';
     grupos[etapa].push(q);
   });
