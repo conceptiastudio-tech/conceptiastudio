@@ -1365,7 +1365,7 @@ function renderCotItems(){
   wrap.innerHTML = cotItems.map((it,i)=>{
     const subtotal = itemSubtotalUnitario(it) * it.cantidad;
     const pz = it.personalizaciones||[];
-    const pzChips = pz.map((p,j)=>`<span class="pz-chip">${escapeHtml(p.nombre)} · ${fmt(p.precio)} <button type="button" onclick="removeCotItemPersonalizacion(${i},${j})">×</button></span>`).join('');
+    const pzChips = pz.map((p,j)=>`<span class="pz-chip">${escapeHtml(nombreSinParentesis(p.nombre))} ·${fmt(p.precio)} <button type="button" onclick="removeCotItemPersonalizacion(${i},${j})">×</button></span>`).join('');
     const prod = it.productoId ? productos.find(p=>p.id===it.productoId) : null;
     const variantesSel = (prod && prod.variantes && prod.variantes.length>0) ? `
       <select onchange="setCotItemVariante(${i}, this.value)" style="width:100%;padding:6px 9px;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:var(--cream);color:var(--ink);font-size:12.5px;">
@@ -1377,7 +1377,7 @@ function renderCotItems(){
       </select>` : '';
     return `
       <div class="quote-item-row">
-        <input type="text" list="productos-datalist" value="${escapeAttr(it.nombre||'')}" placeholder="Escribe el producto" autocomplete="off" onchange="setCotItemProd(${i}, this.value)">
+        <input type="text" list="productos-datalist" value="${escapeAttr(it.productoId ? nombreSinParentesis(it.nombre||'') : (it.nombre||''))}" placeholder="Escribe el producto" autocomplete="off" onchange="setCotItemProd(${i}, this.value)">
         <input type="number" min="1" value="${it.cantidad}" onchange="setCotItemQty(${i}, this.value)">
         <input type="number" min="0" step="0.01" value="${it.precio!=null ? it.precio : ''}" placeholder="Precio" onchange="setCotItemPrecio(${i}, this.value)">
         <div style="font-size:13.5px;font-weight:500;">${fmt(subtotal)}</div>
@@ -1672,12 +1672,12 @@ function descargarPDFCotizacion(q, cliente){
     const pz = it.personalizaciones||[];
     const pzTxt = pz.map(p=>{
       const detalle = p.variante || (p.nombre && p.nombre.includes(' — ') ? p.nombre.split(' — ').slice(1).join(' — ') : p.nombre);
-      return `<br><span style="font-size:9.5px;color:#8A7A80;">+ ${escapeHtml(detalle)}</span>`;
+      return `<br><span style="font-size:9.5px;color:#8A7A80;">+ ${escapeHtml(nombreSinParentesis(detalle))}</span>`;
     }).join('');
     const unit = itemSubtotalUnitario(it);
     return `
     <tr>
-      <td>${escapeHtml(it.nombre)}${it.varianteLabel ? `<br><span style="font-size:9.5px;color:#8A7A80;">${escapeHtml(it.varianteLabel)}</span>` : ''}${pzTxt}${it.nota ? `<br><span style="font-size:9.5px;color:#8A7A80;font-style:italic;">${escapeHtml(it.nota)}</span>` : ''}</td>
+      <td>${escapeHtml(nombreSinParentesis(it.nombre))}${it.varianteLabel ? `<br><span style="font-size:9.5px;color:#8A7A80;">${escapeHtml(it.varianteLabel)}</span>` : ''}${pzTxt}${it.nota ? `<br><span style="font-size:9.5px;color:#8A7A80;font-style:italic;">${escapeHtml(it.nota)}</span>` : ''}</td>
       <td style="text-align:center;">${fmt(unit)}</td>
       <td style="text-align:center;">${it.cantidad}</td>
       <td style="text-align:right;">${fmt(unit*it.cantidad)}</td>
@@ -1914,7 +1914,7 @@ function renderCotizaciones(){
   if(visibles.length===0){ el.innerHTML = `<div class="empty">No hay cotizaciones ${cotMesActivo ? 'en '+MESES[cotMes.getMonth()]+' '+cotMes.getFullYear() : 'en este filtro'}.</div>`; return; }
   el.innerHTML = visibles.map(({q,i})=>{
     const cliente = clientes.find(c=>c.id===q.clienteId);
-    const itemsTxt = q.items.map(it=> it.nombre ? `${it.cantidad} × ${it.nombre}${it.varianteLabel ? ' ('+it.varianteLabel+')' : ''}${it.nota ? ' — '+it.nota : ''}` : '').filter(Boolean).join(', ');
+    const itemsTxt = q.items.map(it=> it.nombre ? `${it.cantidad} × ${nombreSinParentesis(it.nombre)}${it.varianteLabel ? ' ('+it.varianteLabel+')' : ''}${it.nota ? ' — '+it.nota : ''}` : '').filter(Boolean).join(', ');
     const fecha = new Date(q.fecha).toLocaleDateString('es-MX',{day:'numeric',month:'short',year:'numeric'});
     const entregaInfo = infoEntrega(q.fechaEntrega);
     const b = badgeFor(q);
@@ -1990,7 +1990,7 @@ function renderProduccion(){
         <div class="punchlist-item">
           <label>
             <input type="checkbox" ${it.hecho?'checked':''} onchange="toggleItemPedidoHecho('${escapeAttr(q.id)}',${idx})">
-            <span class="${it.hecho?'punch-done':''}">${it.cantidad} × ${escapeHtml(it.nombre)}${it.varianteLabel ? ' ('+escapeHtml(it.varianteLabel)+')' : ''}${it.nota ? ' — '+escapeHtml(it.nota) : ''}</span>
+            <span class="${it.hecho?'punch-done':''}">${it.cantidad} × ${escapeHtml(nombreSinParentesis(it.nombre))}${it.varianteLabel ? ' ('+escapeHtml(it.varianteLabel)+')' : ''}${it.nota ? ' — '+escapeHtml(it.nota) : ''}</span>
           </label>
         </div>` : '').filter(Boolean).join('');
       const etiquetaHtml = q.etiqueta ? `<span class="prod-etiqueta" style="background:${q.etiqueta.color}">${escapeHtml(q.etiqueta.texto)}</span>` : '';
@@ -2251,6 +2251,12 @@ window.deletePunchItem = async (qId, itemId)=>{
   if(item) gtasksDeleteItem(q, item);
 };
 
+// Para lo que ve el cliente: quita las notas internas entre paréntesis del catálogo (proveedor, "pedir 5+", etc.).
+// El nombre completo se conserva en los datos; solo se oculta al mostrarlo en cotizaciones.
+function nombreSinParentesis(s){
+  const limpio = (s||'').replace(/\s*\([^()]*\)/g,'').replace(/\s{2,}/g,' ').trim();
+  return limpio || (s||'');
+}
 function escapeHtml(s){ return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function escapeAttr(s){ return escapeHtml(s); }
 
