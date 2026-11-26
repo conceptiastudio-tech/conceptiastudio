@@ -2443,7 +2443,7 @@ function fechaCortaDia(fechaStr){
 function mesKey(d){ return `${d.getFullYear()}-${d.getMonth()}`; }
 
 // Cuánto debe haber en tarjeta y en efectivo al EMPEZAR un mes, ya pagadas las socias en los meses anteriores:
-// Eugenia (70% del reparto) cobra por transferencia, o sea sale de la tarjeta; Elena (30%) cobra en efectivo.
+// Eugenia (70% del reparto) y Elena (30%) cobran las dos en efectivo, así que el pago sale todo del efectivo y la tarjeta no se toca.
 // Si pusiste un saldo inicial a mano para un mes, ese reemplaza lo calculado hasta ahí y de ahí se sigue.
 // (El reparto de cada mes usa el mismo cálculo que el resumen: ingresos − gastos − ISR − ahorro.)
 function saldosAlInicioDeMes(y, m0){
@@ -2473,8 +2473,8 @@ function saldosAlInicioDeMes(y, m0){
     const ahorroOv = ahorrosManuales.find(s=>s.mes===key);
     const ahorro = ahorroOv ? (ahorroOv.monto||0) : Math.min(5000, Math.max(0, utilidadNeta));
     const repartible = Math.max(0, utilidadNeta - ahorro);
-    t += (entT - salT) - repartible*0.7;
-    e += (entE - salE) - repartible*0.3;
+    t += (entT - salT);
+    e += (entE - salE) - repartible;
   }
   return { tarjeta: t, efectivo: e };
 }
@@ -2593,13 +2593,13 @@ function renderCuentas(){
     if(inputAhorro && document.activeElement!==inputAhorro) inputAhorro.value = ahorroMes ? ahorroMes.toFixed(2) : '';
   }
 
-  // Lo que se les paga este mes: Eugenia 70% por transferencia (sale de la tarjeta), Elena 30% en efectivo.
+  // Lo que se les paga este mes: Eugenia 70% y Elena 30%, las dos en efectivo (sale todo del efectivo).
   const saldoTarjetaAhora = saldoIniTarjeta + netoTarjeta;
   const saldoEfectivoAhora = saldoIniEfectivo + netoEfectivo;
   const pagoEugenia = Math.max(0, utilidadRepartible) * 0.7;
   const pagoElena = Math.max(0, utilidadRepartible) * 0.3;
-  const debeQuedarTarjeta = saldoTarjetaAhora - pagoEugenia;
-  const debeQuedarEfectivo = saldoEfectivoAhora - pagoElena;
+  const debeQuedarTarjeta = saldoTarjetaAhora;
+  const debeQuedarEfectivo = saldoEfectivoAhora - pagoEugenia - pagoElena;
 
   contEl.innerHTML = `
     <div class="resumen-mini">
@@ -2621,13 +2621,13 @@ function renderCuentas(){
       <div class="resumen-item"><span class="resumen-num">${fmt(saldoTarjetaAhora)}</span><span class="resumen-label">Tarjeta</span></div>
       <div class="resumen-item"><span class="resumen-num">${fmt(saldoEfectivoAhora)}</span><span class="resumen-label">Efectivo</span></div>
     </div>
-    <div class="sub-group-title">Al terminar este mes, ya pagándote a ti (transferencia) y a Elena (efectivo), debe quedar</div>
+    <div class="sub-group-title">Al terminar este mes, ya pagándote a ti y a Elena (las dos en efectivo), debe quedar</div>
     <div class="resumen-row">
-      <div class="resumen-item"><span class="resumen-num">${fmt(debeQuedarTarjeta)}</span><span class="resumen-label">Tarjeta (−${fmt(pagoEugenia)} tuyo)</span></div>
-      <div class="resumen-item"><span class="resumen-num">${fmt(debeQuedarEfectivo)}</span><span class="resumen-label">Efectivo (−${fmt(pagoElena)} de Elena)</span></div>
+      <div class="resumen-item"><span class="resumen-num">${fmt(debeQuedarTarjeta)}</span><span class="resumen-label">Tarjeta (no se toca)</span></div>
+      <div class="resumen-item"><span class="resumen-num">${fmt(debeQuedarEfectivo)}</span><span class="resumen-label">Efectivo (−${fmt(pagoEugenia)} tuyo, −${fmt(pagoElena)} de Elena)</span></div>
     </div>
-    ${debeQuedarTarjeta < 0 ? `<div class="link-note" style="color:var(--pend);font-weight:600;">⚠️ La tarjeta no alcanza para pagarte: faltan ${fmt(-debeQuedarTarjeta)}. Tendrías que meter ese efectivo a la tarjeta.</div>` : ''}
-    <div class="link-note">Con eso empieza el mes que sigue. Incluye el ahorro y lo de impuestos, que se quedan en la cuenta. Si ya depositaste efectivo en la tarjeta o tu saldo real es otro, ponlo abajo en "Saldo inicial de este mes".</div>
+    ${debeQuedarEfectivo < 0 ? `<div class="link-note" style="color:var(--pend);font-weight:600;">⚠️ El efectivo no alcanza para pagarles a las dos: faltan ${fmt(-debeQuedarEfectivo)}.</div>` : ''}
+    <div class="link-note">Con eso empieza el mes que sigue. Incluye el ahorro y lo de impuestos, que se quedan en la cuenta. Si tu saldo real es otro, ponlo abajo en "Saldo inicial de este mes".</div>
     ` : ''}
   `;
 }
