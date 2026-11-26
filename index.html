@@ -2441,6 +2441,43 @@ function fechaCortaDia(fechaStr){
 }
 
 function mesKey(d){ return `${d.getFullYear()}-${d.getMonth()}`; }
+
+// Cuánto debe haber en tarjeta y en efectivo al EMPEZAR un mes, ya pagadas las socias en los meses anteriores:
+// Eugenia (70% del reparto) cobra por transferencia, o sea sale de la tarjeta; Elena (30%) cobra en efectivo.
+// Si pusiste un saldo inicial a mano para un mes, ese reemplaza lo calculado hasta ahí y de ahí se sigue.
+// (El reparto de cada mes usa el mismo cálculo que el resumen: ingresos − gastos − ISR − ahorro.)
+function saldosAlInicioDeMes(y, m0){
+  const objetivo = y*12 + m0;
+  let primero = objetivo;
+  cuentas.forEach(c=>{
+    if(!c.fecha) return;
+    const [cy,cm] = c.fecha.split('-').map(Number);
+    primero = Math.min(primero, cy*12 + (cm-1));
+  });
+  let t = 0, e = 0;
+  for(let idx = primero; idx <= objetivo; idx++){
+    const cy = Math.floor(idx/12), cm0 = idx % 12, key = `${cy}-${cm0}`;
+    const ov = saldosIniciales.find(s=>s.mes===key);
+    if(ov){ t = ov.tarjeta || 0; e = ov.efectivo || 0; }
+    if(idx === objetivo) break;
+    let entT=0, salT=0, entE=0, salE=0;
+    cuentas.forEach(c=>{
+      if(!c.fecha) return;
+      const [fy,fm] = c.fecha.split('-').map(Number);
+      if(fy!==cy || fm-1!==cm0) return;
+      if(c.tipo==='entrada'){ if(c.metodo==='tarjeta') entT+=c.monto; else if(c.metodo==='efectivo') entE+=c.monto; }
+      else if(c.tipo==='salida'){ if(c.metodo==='tarjeta') salT+=c.monto; else if(c.metodo==='efectivo') salE+=c.monto; }
+    });
+    const isr = (isrEstimados.find(s=>s.mes===key) || {}).monto || 0;
+    const utilidadNeta = (entT+entE) - (salT+salE) - isr;
+    const ahorroOv = ahorrosManuales.find(s=>s.mes===key);
+    const ahorro = ahorroOv ? (ahorroOv.monto||0) : Math.min(5000, Math.max(0, utilidadNeta));
+    const repartible = Math.max(0, utilidadNeta - ahorro);
+    t += (entT - salT) - repartible*0.7;
+    e += (entE - salE) - repartible*0.3;
+  }
+  return { tarjeta: t, efectivo: e };
+}
 function renderCuentas(){
   const contEl = document.getElementById('cuentas-resumen');
   if(!contEl) return;
@@ -2515,25 +2552,14 @@ function renderCuentas(){
   const netoTarjeta = totalEntradasTarjeta - totalSalidasTarjeta;
   const netoEfectivo = totalEntradasEfectivo - totalSalidasEfectivo;
 
-  // Saldo con el que se cerró tarjeta/efectivo antes de este mes. Si pusiste un saldo inicial a mano
-  // para este mes, se usa ese; si no, se calcula solo sumando todos los meses anteriores.
+  // Saldo con el que empieza tarjeta/efectivo este mes, ya descontando lo que se pagó a las socias en los meses anteriores
+  // (ver saldosAlInicioDeMes). Si pusiste un saldo inicial a mano, se usa ese.
   // No cuenta como ganancia del mes — la ganancia sigue siendo solo lo que entró/salió DENTRO del mes (netoTarjeta/netoEfectivo).
   let saldoIniTarjeta = 0, saldoIniEfectivo = 0;
   if(cuentasMesActivo){
-    if(overrideSaldo){
-      saldoIniTarjeta = overrideSaldo.tarjeta || 0;
-      saldoIniEfectivo = overrideSaldo.efectivo || 0;
-    } else {
-      const inicioMes = new Date(cuentasMes.getFullYear(), cuentasMes.getMonth(), 1);
-      cuentas.forEach(c=>{
-        if(!c.fecha) return;
-        const [y,m,d] = c.fecha.split('-').map(Number);
-        if(new Date(y, m-1, d) >= inicioMes) return;
-        const signo = c.tipo==='entrada' ? 1 : -1;
-        if(c.metodo==='tarjeta') saldoIniTarjeta += signo*c.monto;
-        else if(c.metodo==='efectivo') saldoIniEfectivo += signo*c.monto;
-      });
-    }
+    const ini = saldosAlInicioDeMes(cuentasMes.getFullYear(), cuentasMes.getMonth());
+    saldoIniTarjeta = ini.tarjeta;
+    saldoIniEfectivo = ini.efectivo;
     const inputTarjeta = document.getElementById('saldo-ini-tarjeta');
     const inputEfectivo = document.getElementById('saldo-ini-efectivo');
     if(inputTarjeta && document.activeElement!==inputTarjeta) inputTarjeta.value = saldoIniTarjeta.toFixed(2);
@@ -2567,6 +2593,14 @@ function renderCuentas(){
     if(inputAhorro && document.activeElement!==inputAhorro) inputAhorro.value = ahorroMes ? ahorroMes.toFixed(2) : '';
   }
 
+  // Lo que se les paga este mes: Eugenia 70% por transferencia (sale de la tarjeta), Elena 30% en efectivo.
+  const saldoTarjetaAhora = saldoIniTarjeta + netoTarjeta;
+  const saldoEfectivoAhora = saldoIniEfectivo + netoEfectivo;
+  const pagoEugenia = Math.max(0, utilidadRepartible) * 0.7;
+  const pagoElena = Math.max(0, utilidadRepartible) * 0.3;
+  const debeQuedarTarjeta = saldoTarjetaAhora - pagoEugenia;
+  const debeQuedarEfectivo = saldoEfectivoAhora - pagoElena;
+
   contEl.innerHTML = `
     <div class="resumen-mini">
       <div style="font-family:'Fraunces',serif;font-weight:600;color:var(--plum);margin-bottom:8px;font-size:16px;">RESUMEN DEL MES</div>
@@ -2582,11 +2616,18 @@ function renderCuentas(){
       <div class="resumen-item"><span class="resumen-num">${fmt(utilidadRepartible*0.3)}</span><span class="resumen-label">Elena</span></div>
     </div>
     ${cuentasMesActivo ? `
-    <div class="sub-group-title">Saldo en cuentas (tarjeta/efectivo total, sin restar impuestos ni ahorro)</div>
+    <div class="sub-group-title">Saldo en cuentas ahorita (ya sin lo que se pagó a ti y a Elena en meses anteriores)</div>
     <div class="resumen-row">
-      <div class="resumen-item"><span class="resumen-num">${fmt(saldoIniTarjeta+netoTarjeta)}</span><span class="resumen-label">Tarjeta</span></div>
-      <div class="resumen-item"><span class="resumen-num">${fmt(saldoIniEfectivo+netoEfectivo)}</span><span class="resumen-label">Efectivo</span></div>
+      <div class="resumen-item"><span class="resumen-num">${fmt(saldoTarjetaAhora)}</span><span class="resumen-label">Tarjeta</span></div>
+      <div class="resumen-item"><span class="resumen-num">${fmt(saldoEfectivoAhora)}</span><span class="resumen-label">Efectivo</span></div>
     </div>
+    <div class="sub-group-title">Al terminar este mes, ya pagándote a ti (transferencia) y a Elena (efectivo), debe quedar</div>
+    <div class="resumen-row">
+      <div class="resumen-item"><span class="resumen-num">${fmt(debeQuedarTarjeta)}</span><span class="resumen-label">Tarjeta (−${fmt(pagoEugenia)} tuyo)</span></div>
+      <div class="resumen-item"><span class="resumen-num">${fmt(debeQuedarEfectivo)}</span><span class="resumen-label">Efectivo (−${fmt(pagoElena)} de Elena)</span></div>
+    </div>
+    ${debeQuedarTarjeta < 0 ? `<div class="link-note" style="color:var(--pend);font-weight:600;">⚠️ La tarjeta no alcanza para pagarte: faltan ${fmt(-debeQuedarTarjeta)}. Tendrías que meter ese efectivo a la tarjeta.</div>` : ''}
+    <div class="link-note">Con eso empieza el mes que sigue. Incluye el ahorro y lo de impuestos, que se quedan en la cuenta. Si ya depositaste efectivo en la tarjeta o tu saldo real es otro, ponlo abajo en "Saldo inicial de este mes".</div>
     ` : ''}
   `;
 }
