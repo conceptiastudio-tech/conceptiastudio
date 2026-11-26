@@ -668,7 +668,7 @@
     </div>
     <div class="card" id="card-isr-estimado">
       <h3>ISR / otros impuestos a apartar este mes</h3>
-      <p class="link-note" style="margin-top:0;">La app NO calcula el ISR sola (depende de tu régimen — RESICO — y tu contador lo sabe mejor). Pon aquí el monto que te digan que apartes, y se resta del dinero disponible junto con el IVA.</p>
+      <p class="link-note" style="margin-top:0;">La app NO calcula el ISR sola (depende de tu régimen — RESICO — y tu contador lo sabe mejor). Pon aquí el monto que te digan que apartes, y se resta del dinero disponible.</p>
       <div class="row">
         <div class="field"><label>ISR estimado del mes (MXN)</label><input id="isr-estimado-input" type="number" min="0" step="0.01" placeholder="0"></div>
       </div>
@@ -2544,19 +2544,8 @@ function renderCuentas(){
   const ingresosTotal = totalEntradasTarjeta + totalEntradasEfectivo;
   const gastosTotal = totalSalidasTarjeta + totalSalidasEfectivo;
 
-  // IVA de este mes, asumiendo que los montos ya incluyen 16% de IVA (monto * 0.16/1.16).
-  // El IVA pagado/acreditable solo cuenta los gastos marcados con "Tiene IVA acreditable" (factura real);
-  // los que no tienen factura no se pueden acreditar ante el SAT, aunque el gasto sí haya salido de la cuenta.
-  const IVA_TASA = 0.16;
-  const factorIva = IVA_TASA/(1+IVA_TASA);
-  const gastosConIva = grupos['salidas-tarjeta'].concat(grupos['salidas-efectivo'])
-    .filter(c=>c.ivaAcreditable!==false)
-    .reduce((s,c)=>s+c.monto,0);
-  const ivaCobrado = ingresosTotal * factorIva;
-  const ivaAcreditable = gastosConIva * factorIva;
-  const ivaNeto = ivaCobrado - ivaAcreditable;
-  const ivaPorPagar = Math.max(0, ivaNeto);
-  const ivaAFavor = Math.max(0, -ivaNeto);
+  // El IVA ya no se calcula aquí: lo ve el contador. (La casilla "Tiene IVA acreditable (factura)" de cada gasto
+  // se sigue guardando como registro, pero no afecta ningún total.)
 
   // ISR/otros impuestos: monto que tú o tu contador capturan a mano (la app no calcula RESICO sola).
   const isrRegistroActual = isrEstimados.find(s=>s.mes===mesKey(cuentasMes));
@@ -2568,7 +2557,7 @@ function renderCuentas(){
     if(inputIsr && document.activeElement!==inputIsr) inputIsr.value = isrEstimadoMonto ? isrEstimadoMonto.toFixed(2) : '';
   }
 
-  const apartadoImpuestos = ivaPorPagar + isrEstimadoMonto;
+  const apartadoImpuestos = isrEstimadoMonto;
   const utilidadNeta = ingresosTotal - gastosTotal - apartadoImpuestos;
   const ahorroMes = overrideAhorro ? (overrideAhorro.monto||0) : Math.min(5000, Math.max(0, utilidadNeta));
   const utilidadRepartible = utilidadNeta - ahorroMes;
@@ -2578,14 +2567,11 @@ function renderCuentas(){
     if(inputAhorro && document.activeElement!==inputAhorro) inputAhorro.value = ahorroMes ? ahorroMes.toFixed(2) : '';
   }
 
-  const ivaLabel = ivaNeto>=0 ? '🟡 IVA por apartar' : '🟡 IVA a favor (no se aparta)';
-  const ivaMonto = ivaNeto>=0 ? ivaPorPagar : ivaAFavor;
   contEl.innerHTML = `
     <div class="resumen-mini">
       <div style="font-family:'Fraunces',serif;font-weight:600;color:var(--plum);margin-bottom:8px;font-size:16px;">RESUMEN DEL MES</div>
       <div class="resumen-mini-row" style="color:#2E6285;"><span>🔵 Ingresos (tarjeta + efectivo)</span><span>${fmt(ingresosTotal)}</span></div>
       <div class="resumen-mini-row" style="color:#B5651D;"><span>🟠 Gastos (tarjeta + efectivo)</span><span>-${fmt(gastosTotal)}</span></div>
-      <div class="resumen-mini-row" style="color:#8A6A0E;"><span>${ivaLabel}</span><span>${ivaNeto>=0?'-':''}${fmt(ivaMonto)}</span></div>
       <div class="resumen-mini-row" style="color:var(--pend);"><span>🔴 ISR / otros impuestos</span><span>-${fmt(isrEstimadoMonto)}</span></div>
       <div class="resumen-mini-row"><span>🏦 Ahorro${overrideAhorro?' (a mano)':''}</span><span>-${fmt(ahorroMes)}</span></div>
       <div class="resumen-mini-row" style="color:var(--ok);font-size:16px;"><span>🟢 Dinero realmente disponible</span><span>${fmt(dineroDisponible)}</span></div>
