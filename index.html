@@ -246,6 +246,17 @@
   .metodo-titulo{font-family:'Fraunces',serif;font-weight:600;font-size:17px;color:var(--plum);margin-bottom:16px;}
   .metodo-botones{display:flex;gap:10px;justify-content:center;margin-bottom:14px;}
   .metodo-cancelar{background:none;border:none;color:var(--muted);font-size:12.5px;cursor:pointer;text-decoration:underline;}
+  .pago-modal{text-align:left;width:min(360px,92vw);max-height:92vh;overflow:auto;}
+  .pago-modal .metodo-titulo{text-align:center;margin-bottom:6px;}
+  .pago-info{font-size:12.5px;color:var(--muted);text-align:center;margin-bottom:12px;}
+  .pago-label{font-size:12.5px;font-weight:600;color:var(--plum);margin:12px 0 6px;}
+  .pago-chips{display:flex;gap:8px;}
+  .pago-chip{flex:1;padding:9px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--cream);color:var(--ink);font-size:13.5px;cursor:pointer;font-family:inherit;}
+  .pago-chip.on{background:var(--plum);border-color:var(--plum);color:#fff;font-weight:600;}
+  .pago-modal input{width:100%;}
+  .pago-botones{display:flex;gap:8px;margin-top:18px;}
+  .pago-botones .btn{flex:1;}
+  .pago-modal .metodo-cancelar{display:block;margin:12px auto 0;}
 
   .reporte-row{margin-bottom:12px;}
   .reporte-row-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;}
@@ -1937,11 +1948,11 @@ function renderCotizaciones(){
           <div class="amount">${fmt(q.total)} <span style="font-size:12px;color:var(--muted);font-weight:400;">(cobrado ${fmt(totalPagado(q))} · falta ${fmt(Math.max(0,q.total-totalPagado(q)))})</span></div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             ${q.linkPago ? `<a href="${escapeAttr(q.linkPago)}" target="_blank" style="font-size:12.5px;">Link de pago</a>` : ''}
-            <button class="toggle-btn ${q.anticipoPagado?'on':''}" onclick="marcarAnticipo(${i})">
-              ${q.anticipoPagado ? '✓ Anticipo '+fmt(q.anticipoMonto)+(q.anticipoFecha ? ' · '+fechaCorta(q.anticipoFecha) : '') : 'Marcar anticipo recibido'}
+            <button class="toggle-btn ${q.anticipoPagado?'on':''}" onclick="registrarPago(${i},'anticipo')">
+              ${q.anticipoPagado ? '✓ Anticipo '+fmt(q.anticipoMonto)+(q.anticipoFecha ? ' · '+fechaCorta(q.anticipoFecha) : '') : 'Registrar anticipo'}
             </button>
-            <button class="toggle-btn ${q.saldoPagado?'on':''}" onclick="marcarSaldo(${i})">
-              ${q.saldoPagado ? '✓ Resto '+fmt(q.saldoMonto)+(q.saldoFecha ? ' · '+fechaCorta(q.saldoFecha) : '') : 'Marcar resto pagado'}
+            <button class="toggle-btn ${q.saldoPagado?'on':''}" onclick="registrarPago(${i},'saldo')">
+              ${q.saldoPagado ? '✓ Pago completo '+fmt(q.saldoMonto)+(q.saldoFecha ? ' · '+fechaCorta(q.saldoFecha) : '') : 'Registrar pago completo'}
             </button>
             <button class="toggle-btn ${q.entregado?'on':''}" onclick="toggleEntregado(${i})">
               ${q.entregado ? '✓ Entregado'+(q.entregadoFecha ? ' · '+fechaCorta(q.entregadoFecha) : '') : 'Marcar entregado'}
@@ -2083,9 +2094,9 @@ window.descargarPDFCotizacionGuardada = (i)=>{
   descargarPDFCotizacion(q, cliente);
 };
 // Marca el anticipo de una cotización como pagado: registra el movimiento en Cuentas y descuenta inventario.
-async function aplicarAnticipoPagado(q, monto, metodo){
+async function aplicarAnticipoPagado(q, monto, metodo, fechaISO){
   const yaEstabaPagado = q.anticipoPagado;
-  q.anticipoPagado = true; q.anticipoMonto = monto; q.anticipoFecha = new Date().toISOString(); q.anticipoMetodo = metodo;
+  q.anticipoPagado = true; q.anticipoMonto = monto; q.anticipoFecha = fechaISO || new Date().toISOString(); q.anticipoMetodo = metodo;
   const cliente = clientes.find(c=>c.id===q.clienteId);
   upsertCuentaAuto(q.id, 'anticipo', {
     fecha: q.anticipoFecha.slice(0,10),
@@ -2101,61 +2112,125 @@ async function quitarAnticipoPagado(q){
   removeCuentaAuto(q.id, 'anticipo');
   if(yaEstabaPagado) await ajustarInventarioPorCotizacion(q, 1);
 }
-window.marcarAnticipo = async (i)=>{
-  const q = cotizaciones[i];
-  const sugerido = q.anticipoMonto ? q.anticipoMonto : q.total/2;
-  const val = prompt('¿Cuánto pagó de anticipo? (déjalo vacío o pon 0 para quitarlo)', sugerido.toFixed(2));
-  if(val===null) return;
-  const monto = parseFloat(val);
-  if(isNaN(monto) || monto<=0){
-    await quitarAnticipoPagado(q);
-  } else {
-    const metodo = await preguntarMetodoPago();
-    if(!metodo) return;
-    await aplicarAnticipoPagado(q, monto, metodo);
-  }
-  await saveCotizaciones();
-  await saveCuentas();
-  await gcalSyncCotizacion(q);
-  renderCotizaciones();
-  renderCuentas();
-};
-window.marcarSaldo = async (i)=>{
-  const q = cotizaciones[i];
-  const restanteSugerido = Math.max(0, q.total - (q.anticipoMonto||0));
-  const sugerido = q.saldoMonto ? q.saldoMonto : restanteSugerido;
-  const mensaje = `Total de la cotización: ${fmt(q.total)}\nAnticipo ya registrado: ${fmt(q.anticipoMonto||0)}\nLe falta pagar: ${fmt(restanteSugerido)}\n\n¿Cuánto pagó AHORA del resto? (NO pongas el total completo otra vez — solo lo que faltaba. Déjalo vacío o pon 0 para quitarlo)`;
-  const val = prompt(mensaje, sugerido.toFixed(2));
-  if(val===null) return;
-  const monto = parseFloat(val);
-  if(isNaN(monto) || monto<=0){
-    q.saldoPagado = false; q.saldoMonto = 0; q.saldoFecha = null; q.saldoMetodo = null;
-    removeCuentaAuto(q.id, 'saldo');
-  } else {
-    const totalConEsto = (q.anticipoMonto||0) + monto;
-    if(totalConEsto > q.total + 0.5){
-      const seguro = confirm(`Ojo: el anticipo (${fmt(q.anticipoMonto||0)}) más este pago (${fmt(monto)}) suman ${fmt(totalConEsto)}, que es MÁS que el total de la cotización (${fmt(q.total)}).\n\nSi el cliente pagó todo lo que faltaba, ese número debería ser ${fmt(restanteSugerido)}, no el total completo.\n\n¿Aun así quieres guardar ${fmt(monto)}?`);
-      if(!seguro) return;
+// Registrar un pago de un cliente: eliges si fue anticipo o pago completo, escribes cuánto pagó,
+// cómo pagó (tarjeta/efectivo) y el día. Se anota en Cuentas exactamente así (nada se calcula solo).
+window.registrarPago = (i, tipoInicial)=>{
+  const qInicial = cotizaciones[i];
+  if(!qInicial) return;
+  const qId = qInicial.id;
+  const cliente = clientes.find(c=>c.id===qInicial.clienteId);
+  const nombre = cliente ? cliente.nombre : 'Cliente';
+  const d = new Date();
+  const hoy = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  let tipo = tipoInicial==='saldo' ? 'saldo' : 'anticipo';
+  let metodo = null;
+  const vivo = ()=> cotizaciones.find(x=>x.id===qId) || qInicial;
+  const pagoRegistrado = (q, t)=> t==='anticipo'
+    ? (q.anticipoPagado ? { monto: q.anticipoMonto||0, metodo: q.anticipoMetodo||null, fecha: (q.anticipoFecha||'').slice(0,10) } : null)
+    : (q.saldoPagado ? { monto: q.saldoMonto||0, metodo: q.saldoMetodo||null, fecha: (q.saldoFecha||'').slice(0,10) } : null);
+
+  const overlay = document.createElement('div');
+  overlay.className = 'metodo-overlay';
+  overlay.innerHTML = `
+    <div class="metodo-modal pago-modal">
+      <div class="metodo-titulo">Registrar pago · ${escapeHtml(nombre)}</div>
+      <div class="pago-info" id="pago-info"></div>
+      <div class="pago-label">¿Qué fue?</div>
+      <div class="pago-chips">
+        <button type="button" class="pago-chip" data-tipo="anticipo">Anticipo</button>
+        <button type="button" class="pago-chip" data-tipo="saldo">Pago completo</button>
+      </div>
+      <div class="pago-label">¿Cuánto pagó?</div>
+      <input type="number" id="pago-monto" min="0" step="0.01" placeholder="Monto en pesos">
+      <div class="pago-label">¿Cómo pagó?</div>
+      <div class="pago-chips">
+        <button type="button" class="pago-chip" data-metodo="tarjeta">💳 Tarjeta</button>
+        <button type="button" class="pago-chip" data-metodo="efectivo">💵 Efectivo</button>
+      </div>
+      <div class="pago-label">¿Qué día?</div>
+      <input type="date" id="pago-fecha">
+      <div class="pago-botones">
+        <button type="button" class="btn" id="pago-guardar">Guardar</button>
+        <button type="button" class="btn secondary" id="pago-quitar" style="display:none;">Quitar este pago</button>
+      </div>
+      <button type="button" class="metodo-cancelar" id="pago-cancelar">Cancelar</button>
+    </div>`;
+  document.body.appendChild(overlay);
+  const $ = sel => overlay.querySelector(sel);
+
+  const refrescar = ()=>{
+    const q = vivo();
+    const falta = Math.max(0, q.total - totalPagado(q));
+    $('#pago-info').textContent = `Total ${fmt(q.total)} · cobrado ${fmt(totalPagado(q))} · falta ${fmt(falta)}`;
+    overlay.querySelectorAll('[data-tipo]').forEach(b=> b.classList.toggle('on', b.dataset.tipo===tipo));
+    const ya = pagoRegistrado(q, tipo);
+    $('#pago-monto').value = ya ? ya.monto : '';
+    metodo = ya ? ya.metodo : null;
+    $('#pago-fecha').value = ya && ya.fecha ? ya.fecha : hoy;
+    overlay.querySelectorAll('[data-metodo]').forEach(b=> b.classList.toggle('on', b.dataset.metodo===metodo));
+    $('#pago-quitar').style.display = ya ? '' : 'none';
+  };
+  refrescar();
+
+  const guardarCambios = async (q)=>{
+    await saveCotizaciones();
+    await saveCuentas();
+    await gcalSyncCotizacion(q);
+    renderCotizaciones();
+    renderCuentas();
+  };
+
+  overlay.addEventListener('click', async (e)=>{
+    if(e.target === overlay){ overlay.remove(); return; }
+    const chipTipo = e.target.closest('[data-tipo]');
+    if(chipTipo){ tipo = chipTipo.dataset.tipo; refrescar(); return; }
+    const chipMetodo = e.target.closest('[data-metodo]');
+    if(chipMetodo){
+      metodo = chipMetodo.dataset.metodo;
+      overlay.querySelectorAll('[data-metodo]').forEach(b=> b.classList.toggle('on', b.dataset.metodo===metodo));
+      return;
     }
-    const metodo = await preguntarMetodoPago();
-    if(!metodo) return;
-    q.saldoPagado = true; q.saldoMonto = monto; q.saldoFecha = new Date().toISOString(); q.saldoMetodo = metodo;
-    const cliente = clientes.find(c=>c.id===q.clienteId);
-    const concepto = q.anticipoPagado
-      ? `Pago final ${cliente ? cliente.nombre : 'Cliente'}`
-      : `Pago ${cliente ? cliente.nombre : 'Cliente'}`;
-    upsertCuentaAuto(q.id, 'saldo', {
-      fecha: q.saldoFecha.slice(0,10),
-      concepto,
-      monto,
-      metodo
-    });
-  }
-  await saveCotizaciones();
-  await saveCuentas();
-  await gcalSyncCotizacion(q);
-  renderCotizaciones();
-  renderCuentas();
+    if(e.target.closest('#pago-cancelar')){ overlay.remove(); return; }
+
+    if(e.target.closest('#pago-quitar')){
+      if(!confirm('¿Quitar este pago? También se quita de Cuentas.')) return;
+      const q = vivo();
+      overlay.remove();
+      if(tipo==='anticipo') await quitarAnticipoPagado(q);
+      else {
+        q.saldoPagado = false; q.saldoMonto = 0; q.saldoFecha = null; q.saldoMetodo = null;
+        removeCuentaAuto(q.id, 'saldo');
+      }
+      await guardarCambios(q);
+      return;
+    }
+
+    if(e.target.closest('#pago-guardar')){
+      const q = vivo();
+      const monto = parseFloat($('#pago-monto').value);
+      if(isNaN(monto) || monto<=0){ alert('Escribe cuánto pagó.'); return; }
+      if(!metodo){ alert('Escoge si pagó con tarjeta o efectivo.'); return; }
+      const fecha = $('#pago-fecha').value || hoy;
+      const otroPago = tipo==='anticipo' ? (q.saldoMonto||0) : (q.anticipoMonto||0);
+      if(monto + otroPago > q.total + 0.5){
+        if(!confirm(`Ojo: ${fmt(monto)} más ${fmt(otroPago)} que ya estaban registrados suman ${fmt(monto+otroPago)}, que es MÁS que el total de la cotización (${fmt(q.total)}).\n\n¿Aun así quieres guardarlo?`)) return;
+      }
+      overlay.remove();
+      const fechaISO = new Date(fecha+'T12:00:00').toISOString();
+      if(tipo==='anticipo'){
+        await aplicarAnticipoPagado(q, monto, metodo, fechaISO);
+      } else {
+        q.saldoPagado = true; q.saldoMonto = monto; q.saldoFecha = fechaISO; q.saldoMetodo = metodo;
+        upsertCuentaAuto(q.id, 'saldo', {
+          fecha,
+          concepto: `Pago completo ${nombre}`,
+          monto,
+          metodo
+        });
+      }
+      await guardarCambios(q);
+    }
+  });
 };
 window.toggleEntregado = async (i)=>{
   const q = cotizaciones[i];
