@@ -246,6 +246,7 @@
   .metodo-titulo{font-family:'Fraunces',serif;font-weight:600;font-size:17px;color:var(--plum);margin-bottom:16px;}
   .metodo-botones{display:flex;gap:10px;justify-content:center;margin-bottom:14px;}
   .metodo-cancelar{background:none;border:none;color:var(--muted);font-size:12.5px;cursor:pointer;text-decoration:underline;}
+  .buscador input{width:100%;}
   .pago-modal{text-align:left;width:min(360px,92vw);max-height:92vh;overflow:auto;}
   .pago-modal .metodo-titulo{text-align:center;margin-bottom:6px;}
   .pago-info{font-size:12.5px;color:var(--muted);text-align:center;margin-bottom:12px;}
@@ -364,6 +365,7 @@
     </div>
     <div class="card">
       <h3>Clientes registrados</h3>
+      <div class="buscador"><input id="cli-buscar" type="search" placeholder="🔍 Buscar cliente (nombre, celular, correo, dirección...)" oninput="buscarClientes(this.value)" autocomplete="off"></div>
       <div id="lista-clientes"><div class="empty">Cargando...</div></div>
     </div>
   </div>
@@ -499,6 +501,10 @@
     </div>
 
     <h3 style="font-family:'Fraunces',serif;color:var(--plum);margin:26px 0 12px;">Cotizaciones</h3>
+    <div class="card">
+      <div class="buscador"><input id="cot-buscar" type="search" placeholder="🔍 Buscar en cotizaciones (cliente, evento, producto, monto...)" oninput="buscarCotizaciones(this.value)" autocomplete="off"></div>
+      <div id="cot-buscar-info" class="link-note" style="display:none;margin-top:8px;"></div>
+    </div>
     <div class="card" style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;">
       <button class="btn secondary small" id="cot-mes-prev">‹ Mes anterior</button>
       <div id="cot-mes-label" style="font-family:'Fraunces',serif;font-size:18px;color:var(--plum);min-width:170px;text-align:center;text-transform:capitalize;"></div>
@@ -954,10 +960,24 @@ document.querySelectorAll('.tab').forEach(t=>{
 
 // CLIENTES
 let editingClienteIndex = null;
-function renderClientes(){
+// Buscador: sin acentos ni mayúsculas, y cada palabra que escribas tiene que aparecer en algún lado.
+let busquedaClientes = '', busquedaCotizaciones = '';
+function normBusqueda(s){ return (s==null ? '' : String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+function coincideBusqueda(texto, consulta){
+  const t = normBusqueda(texto);
+  return normBusqueda(consulta).split(/\s+/).filter(Boolean).every(w=> t.includes(w));
+}
+function textoBusquedaCliente(c){
+  return [c.nombre, c.celular, (c.celular||'').replace(/\D/g,''), c.email, c.direccion].filter(Boolean).join(' ');
+}
+window.buscarClientes = (v)=>{ busquedaClientes = v; renderClientes(true); };
+function renderClientes(soloLista){
   const el = document.getElementById('lista-clientes');
   if(clientes.length===0){ el.innerHTML = '<div class="empty">Aún no hay clientes. Agrega el primero arriba.</div>'; return; }
-  el.innerHTML = clientes.map((c,i)=>{
+  const consultaCli = (busquedaClientes||'').trim();
+  const clientesVisibles = clientes.map((c,i)=>({c,i})).filter(({c})=> !consultaCli || coincideBusqueda(textoBusquedaCliente(c), consultaCli));
+  if(clientesVisibles.length===0){ el.innerHTML = `<div class="empty">No encontré ningún cliente con «${escapeHtml(consultaCli)}».</div>`; return; }
+  el.innerHTML = clientesVisibles.map(({c,i})=>{
     if(editingClienteIndex===i){
       return `
         <div class="list-item" style="display:block;">
@@ -988,7 +1008,7 @@ function renderClientes(){
       </div>
     </div>
   `;}).join('');
-  renderReportes();
+  if(!soloLista) renderReportes();
 }
 window.editCliente = (i)=>{
   editingClienteIndex = i;
@@ -1894,11 +1914,31 @@ function renderCotizaciones(){
   renderHoyToca();
   renderProduccion();
   actualizarLabelCotMes();
+  renderListaCotizaciones();
+}
+function textoBusquedaCotizacion(q){
+  const c = clientes.find(x=>x.id===q.clienteId) || {};
+  const partes = [c.nombre, c.celular, (c.celular||'').replace(/\D/g,''), c.email, c.direccion, q.evento,
+    q.etiqueta && q.etiqueta.texto, String(Math.round(q.total||0)), (q.total||0).toFixed(2), q.fechaEntrega];
+  (q.items||[]).forEach(it=>{
+    partes.push(it.nombre, it.varianteLabel, it.nota);
+    (it.personalizaciones||[]).forEach(p=> partes.push(p.nombre, p.variante));
+  });
+  (q.punchList||[]).forEach(p=> partes.push(p.texto));
+  return partes.filter(Boolean).join(' ');
+}
+window.buscarCotizaciones = (v)=>{ busquedaCotizaciones = v; renderListaCotizaciones(); };
+function renderListaCotizaciones(){
   const el = document.getElementById('lista-cotizaciones');
+  const infoBusqueda = document.getElementById('cot-buscar-info');
+  const consulta = (busquedaCotizaciones||'').trim();
+  if(infoBusqueda) infoBusqueda.style.display = 'none';
   if(cotizaciones.length===0){ el.innerHTML = '<div class="empty">Aún no hay cotizaciones.</div>'; return; }
   const visibles = cotizaciones
     .map((q,i)=>({q,i}))
     .filter(({q})=>{
+      // Si estás buscando, se busca en todas las cotizaciones (todos los meses y todos los estados).
+      if(consulta) return coincideBusqueda(textoBusquedaCotizacion(q), consulta);
       if(cotMesActivo){
         const d = new Date(q.fecha);
         if(d.getFullYear()!==cotMes.getFullYear() || d.getMonth()!==cotMes.getMonth()) return false;
@@ -1922,7 +1962,11 @@ function renderCotizaciones(){
       const fb = b.q.fechaEntrega || '9999-99-99';
       return fa.localeCompare(fb);
     });
-  if(visibles.length===0){ el.innerHTML = `<div class="empty">No hay cotizaciones ${cotMesActivo ? 'en '+MESES[cotMes.getMonth()]+' '+cotMes.getFullYear() : 'en este filtro'}.</div>`; return; }
+  if(consulta && infoBusqueda){
+    infoBusqueda.textContent = `${visibles.length} resultado${visibles.length===1?'':'s'} para «${consulta}» (en todos los meses)`;
+    infoBusqueda.style.display = '';
+  }
+  if(visibles.length===0){ el.innerHTML = consulta ? `<div class="empty">No encontré cotizaciones con «${escapeHtml(consulta)}».</div>` : `<div class="empty">No hay cotizaciones ${cotMesActivo ? 'en '+MESES[cotMes.getMonth()]+' '+cotMes.getFullYear() : 'en este filtro'}.</div>`; return; }
   el.innerHTML = visibles.map(({q,i})=>{
     const cliente = clientes.find(c=>c.id===q.clienteId);
     const itemsTxt = q.items.map(it=> it.nombre ? `${it.cantidad} × ${nombreSinParentesis(it.nombre)}${it.varianteLabel ? ' ('+it.varianteLabel+')' : ''}${it.nota ? ' — '+it.nota : ''}` : '').filter(Boolean).join(', ');
@@ -3483,6 +3527,9 @@ async function gdriveRespaldoAutomaticoSiHaceFalta(){
 
 window.irACotizacion = (id)=>{
   filtroCotizaciones = 'todas';
+  busquedaCotizaciones = '';
+  const buscarEl = document.getElementById('cot-buscar');
+  if(buscarEl) buscarEl.value = '';
   const tabBtn = document.querySelector('.tab[data-tab="cotizaciones"]');
   if(tabBtn) tabBtn.click();
   renderCotizaciones();
